@@ -1,3 +1,4 @@
+import './src/config/expoRuntime';
 import './global.css';
 import './web-shell.css'; // Web-only app shell (compiled out on native, like global.css)
 import { registerRootComponent } from 'expo';

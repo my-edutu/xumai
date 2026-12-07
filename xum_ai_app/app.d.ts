@@ -1,12 +1,5 @@
 /// <reference types="nativewind/types" />
 
-// Expo Camera types
-declare module 'expo-camera' {
-    export const CameraView: React.ComponentType<any>;
-    export function useCameraPermissions(): [any, () => Promise<any>];
-    export type CameraType = 'front' | 'back';
-}
-
 // Vite environment variable types
 interface ImportMetaEnv {
     readonly VITE_SUPABASE_URL: string;

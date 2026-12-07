@@ -4,8 +4,11 @@
  * Centralized types for service modules to avoid circular dependencies.
  */
 
-export type TaskType = 'voice' | 'image' | 'video' | 'text' | 'validation' | 'rlhf';
-export type SubmissionStatus = 'pending' | 'reviewing' | 'approved' | 'rejected';
+import type { TaskType as SharedTaskType } from '../types';
+
+/** Shared task protocol contract, including legacy `voice` callers. */
+export type TaskType = SharedTaskType;
+export type SubmissionStatus = 'pending' | 'reviewing' | 'approved' | 'rejected' | 'revision_requested';
 
 export interface TaskPrompt {
     id: string;
@@ -25,6 +28,7 @@ export interface TaskSubmission {
     id?: string;
     user_id: string;
     prompt_id: string;
+    task_id?: string;
     campaign_id?: string;
     task_type: TaskType;
     file_url: string;
@@ -38,6 +42,10 @@ export interface TaskSubmission {
     total_reward: number;
     session_id?: string;
     metadata?: Record<string, any>;
+    created_at?: string;
+    submitted_at?: string;
+    reviewed_at?: string;
+    rejection_reason?: string;
 }
 
 export interface UploadResult {

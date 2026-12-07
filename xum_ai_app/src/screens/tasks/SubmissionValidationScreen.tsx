@@ -13,11 +13,10 @@ import {
     ScrollView,
     TextInput,
     ActivityIndicator,
-    Image,
     Alert,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Audio } from 'expo-av';
+import { EvidencePreview } from '../../components/EvidencePreview';
 import { useTheme } from '../../context/ThemeContext';
 import { ScreenName } from '../../types';
 import { createGlobalStyles } from '../../styles';
@@ -80,21 +79,9 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
 
     // Success flash
     const [showSuccess, setShowSuccess] = useState(false);
-    const [totalEarned, setTotalEarned] = useState(0);
 
     // Counter
     const [validatedToday, setValidatedToday] = useState(0);
-
-    // Audio playback (for voice submissions)
-    const [sound, setSound] = useState<Audio.Sound | null>(null);
-    const [isPlaying, setIsPlaying] = useState(false);
-
-    // ── Cleanup audio on unmount ─────────────────────────────────────────────
-    useEffect(() => {
-        return () => {
-            if (sound) sound.unloadAsync();
-        };
-    }, [sound]);
 
     // ── Load initial data ────────────────────────────────────────────────────
     useEffect(() => {
@@ -118,13 +105,6 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
         setReason('');
         setShowSuccess(false);
 
-        // Stop any playing audio
-        if (sound) {
-            await sound.unloadAsync();
-            setSound(null);
-            setIsPlaying(false);
-        }
-
         const next = await getNextSubmissionToValidate(userId);
         if (next) {
             setSubmission(next);
@@ -134,37 +114,7 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
             setIsEmpty(true);
         }
         setIsLoading(false);
-    }, [userId, sound]);
-
-    // ── Audio playback ───────────────────────────────────────────────────────
-    const toggleAudio = async (uri: string) => {
-        try {
-            if (sound) {
-                if (isPlaying) {
-                    await sound.pauseAsync();
-                    setIsPlaying(false);
-                } else {
-                    await sound.playAsync();
-                    setIsPlaying(true);
-                }
-            } else {
-                const { sound: newSound } = await Audio.Sound.createAsync(
-                    { uri },
-                    { shouldPlay: true }
-                );
-                setSound(newSound);
-                setIsPlaying(true);
-                newSound.setOnPlaybackStatusUpdate((status) => {
-                    if (status.isLoaded && status.didJustFinish) {
-                        setIsPlaying(false);
-                        newSound.setPositionAsync(0);
-                    }
-                });
-            }
-        } catch (err) {
-            Alert.alert('Playback Error', 'Could not play audio');
-        }
-    };
+    }, [userId]);
 
     // ── Submit vote ──────────────────────────────────────────────────────────
     const handleSubmitVote = async () => {
@@ -186,7 +136,6 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
         setIsSubmitting(false);
 
         if (result.success) {
-            setTotalEarned(prev => prev + REWARD);
             setValidatedToday(prev => prev + 1);
             setShowSuccess(true);
 
@@ -199,134 +148,6 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
         }
     };
 
-    // ── Render media content ─────────────────────────────────────────────────
-    const renderMedia = (sub: SubmissionToValidate) => {
-        const fileUrl = sub.details?.file_url;
-        const type = sub.task_type;
-
-        if (!fileUrl) {
-            // Text/Lexicon submission
-            const text = sub.details?.translation_text
-                || sub.details?.description
-                || 'No content available';
-            return (
-                <View style={{
-                    backgroundColor: theme.background,
-                    borderRadius: 12,
-                    padding: 20,
-                    borderWidth: 1,
-                    borderColor: theme.border,
-                    minHeight: 120,
-                    justifyContent: 'center',
-                    marginBottom: 20,
-                }}>
-                    <Text style={{ color: theme.text, fontSize: 16, lineHeight: 24 }}>
-                        {text}
-                    </Text>
-                </View>
-            );
-        }
-
-        if (type === 'image') {
-            return (
-                <View style={{ borderRadius: 16, overflow: 'hidden', marginBottom: 20, height: 220 }}>
-                    <Image
-                        source={{ uri: fileUrl }}
-                        style={{ width: '100%', height: '100%' }}
-                        resizeMode="cover"
-                    />
-                </View>
-            );
-        }
-
-        if (type === 'voice') {
-            return (
-                <View style={{
-                    backgroundColor: theme.background,
-                    borderRadius: 16,
-                    padding: 20,
-                    borderWidth: 1,
-                    borderColor: theme.border,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    marginBottom: 20,
-                }}>
-                    <TouchableOpacity
-                        onPress={() => toggleAudio(fileUrl)}
-                        style={{
-                            width: 56, height: 56, borderRadius: 28,
-                            backgroundColor: theme.primary,
-                            justifyContent: 'center', alignItems: 'center',
-                            marginRight: 16,
-                        }}
-                    >
-                        <MaterialIcons
-                            name={isPlaying ? 'pause' : 'play-arrow'}
-                            size={30}
-                            color="#fff"
-                        />
-                    </TouchableOpacity>
-
-                    {/* Waveform placeholder bars */}
-                    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                        {Array.from({ length: 20 }).map((_, i) => (
-                            <View
-                                key={i}
-                                style={{
-                                    flex: 1,
-                                    height: Math.random() * 24 + 8,
-                                    backgroundColor: isPlaying
-                                        ? theme.primary
-                                        : `${theme.primary}50`,
-                                    borderRadius: 2,
-                                }}
-                            />
-                        ))}
-                    </View>
-                </View>
-            );
-        }
-
-        if (type === 'video') {
-            return (
-                <View style={{
-                    height: 200,
-                    borderRadius: 16,
-                    overflow: 'hidden',
-                    backgroundColor: '#000',
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                    marginBottom: 20,
-                    borderWidth: 1,
-                    borderColor: theme.border,
-                }}>
-                    <MaterialIcons name="play-circle-filled" size={64} color="rgba(255,255,255,0.8)" />
-                    <Text style={{ color: 'rgba(255,255,255,0.6)', marginTop: 8, fontSize: 12 }}>
-                        Video submission
-                    </Text>
-                </View>
-            );
-        }
-
-        // Generic fallback
-        return (
-            <View style={{
-                backgroundColor: theme.background,
-                borderRadius: 12,
-                padding: 20,
-                borderWidth: 1,
-                borderColor: theme.border,
-                marginBottom: 20,
-                alignItems: 'center',
-            }}>
-                <MaterialIcons name="attachment" size={40} color={theme.textSecondary} />
-                <Text style={{ color: theme.textSecondary, marginTop: 8 }}>
-                    {type} submission
-                </Text>
-            </View>
-        );
-    };
-
     // ── Success Flash ────────────────────────────────────────────────────────
     if (showSuccess) {
         return (
@@ -335,7 +156,6 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
                     <MaterialIcons name="check" size={48} color="#fff" />
                 </View>
                 <Text style={{ color: theme.text, fontSize: 22, fontWeight: '800', marginBottom: 8 }}>Vote Recorded!</Text>
-                <Text style={{ color: theme.success, fontSize: 28, fontWeight: '900', marginBottom: 4 }}>+${REWARD.toFixed(2)}</Text>
                 <Text style={{ color: theme.textSecondary, fontSize: 14 }}>Loading next submission…</Text>
             </View>
         );
@@ -372,7 +192,7 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
                     </Text>
                     {validatedToday > 0 && (
                         <Text style={{ color: theme.primary, fontWeight: '700', marginTop: 24, fontSize: 15 }}>
-                            {validatedToday} validated today · ${(validatedToday * REWARD).toFixed(2)} earned
+                            {validatedToday} validated today
                         </Text>
                     )}
                     <TouchableOpacity
@@ -388,6 +208,15 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
 
     // ── Main UI ──────────────────────────────────────────────────────────────
     const typeColor = TASK_TYPE_COLORS[submission.task_type] ?? TASK_TYPE_COLORS.unknown;
+    const details = submission.details;
+    const reviewFields: [string, string | undefined][] = [
+        ['Concept', details.concept], ['Local word', details.local_word], ['Cultural note', details.cultural_note],
+        ['Original response', details.original_response], ['Corrected response', details.corrected_response],
+        ['Correction reason', details.correction_reason], ['Translation', details.translation_text],
+        ['Description', details.description === submission.prompt ? undefined : details.description],
+    ];
+    const mediaUrl = details.pronunciation_url || details.file_url;
+    const mediaKind = details.pronunciation_url || submission.task_type === 'voice' ? 'audio' : submission.task_type;
 
     return (
         <View style={[styles.screenContainer, { backgroundColor: theme.background }]}>
@@ -398,7 +227,7 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
                 </TouchableOpacity>
                 <Text style={[styles.headerTitle, { color: theme.text }]}>VALIDATE</Text>
                 <View style={{ backgroundColor: `${theme.success}15`, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
-                    <Text style={{ color: theme.success, fontWeight: '700', fontSize: 12 }}>+${REWARD.toFixed(2)}/vote</Text>
+                    <Text style={{ color: theme.success, fontWeight: '700', fontSize: 12 }}>${REWARD.toFixed(2)} at consensus</Text>
                 </View>
             </View>
 
@@ -409,7 +238,6 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
                         <MaterialIcons name="check-circle" size={14} color={theme.success} style={{ marginRight: 6 }} />
                         <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
                             {validatedToday} validated today
-                            {totalEarned > 0 && ` · $${totalEarned.toFixed(2)} earned`}
                         </Text>
                     </View>
                 )}
@@ -433,25 +261,16 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
                     </Text>
                 </View>
 
-                {/* Media Content */}
-                {renderMedia(submission)}
-
-                {/* Description (if any) */}
-                {submission.details?.description && (
-                    <View style={{
-                        backgroundColor: theme.surface,
-                        borderRadius: 12,
-                        padding: 14,
-                        borderWidth: 1,
-                        borderColor: theme.border,
-                        marginBottom: 20,
-                    }}>
-                        <Text style={{ color: theme.textSecondary, fontSize: 11, fontWeight: '700', marginBottom: 6, letterSpacing: 0.5 }}>DESCRIPTION</Text>
-                        <Text style={{ color: theme.text, fontSize: 14, lineHeight: 20 }}>
-                            {submission.details.description}
-                        </Text>
-                    </View>
-                )}
+                <View style={{ marginBottom: 20, gap: 12 }}>
+                    <Text style={{ color: theme.text, fontWeight: '700' }}>{submission.prompt}</Text>
+                    {reviewFields.filter(([, value]) => Boolean(value)).map(([label, value]) => (
+                        <View key={label}>
+                            <Text style={{ color: theme.textSecondary, fontSize: 12 }}>{label}</Text>
+                            <Text selectable style={{ color: theme.text, fontSize: 16 }}>{value}</Text>
+                        </View>
+                    ))}
+                    {mediaUrl && <EvidencePreview key={submission.id} asset={{}} modality={mediaKind} source={mediaUrl}/>}
+                </View>
 
                 {/* Vote Buttons */}
                 <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15, marginBottom: 12 }}>
@@ -582,7 +401,7 @@ export const SubmissionValidationScreen: React.FC<SubmissionValidationScreenProp
                             <ActivityIndicator color="#fff" />
                         ) : (
                             <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16, letterSpacing: 0.5 }}>
-                                Submit Vote · +${REWARD.toFixed(2)}
+                                Submit vote
                             </Text>
                         )}
                     </TouchableOpacity>

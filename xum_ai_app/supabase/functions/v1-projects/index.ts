@@ -1,7 +1,6 @@
-import { serve } from "https://deno.land/std@0.177.0/http/server.ts"
 import { authenticate, supabaseAdmin, logApiRequest } from '../_shared/auth.ts'
 
-serve(async (req) => {
+Deno.serve(async (req) => {
     const url = new URL(req.url);
     const path = url.pathname; // Should be /v1/projects
     const method = req.method;
@@ -63,9 +62,9 @@ serve(async (req) => {
         // Method Not Allowed
         return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405 });
 
-    } catch (error) {
+    } catch {
         await logApiRequest(authResult.key_id, path, 500, req.headers.get('CF-Connecting-IP') || 'unknown');
-        return new Response(JSON.stringify({ error: error.message }), {
+        return new Response(JSON.stringify({ error: 'The request could not be completed.' }), {
             status: 500,
             headers: { 'Content-Type': 'application/json' }
         });

@@ -20,7 +20,7 @@ import { Audio } from 'expo-av';
 import * as FileSystem from 'expo-file-system';
 import { useTheme } from '../../context/ThemeContext';
 import { ScreenName } from '../../types';
-import { createGlobalStyles } from '../../styles';
+import { createGlobalStyles, createCaptureStyles } from '../../styles';
 import { supabase } from '../../supabaseClient';
 import { TaskService } from '../../services/taskService';
 import { LexiconConcept } from '../../services/types';
@@ -37,6 +37,7 @@ type InputMode = 'text' | 'voice' | 'both';
 export const LexiconTaskScreen: React.FC<LexiconTaskScreenProps> = ({ onNavigate, session }) => {
     const { theme } = useTheme();
     const styles = createGlobalStyles(theme);
+    const captureStyles = createCaptureStyles(theme);
 
     const [concepts, setConcepts] = useState<LexiconConcept[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
@@ -244,9 +245,9 @@ export const LexiconTaskScreen: React.FC<LexiconTaskScreenProps> = ({ onNavigate
                     </Text>
                     <TouchableOpacity
                         onPress={() => onNavigate(ScreenName.HOME)}
-                        style={[styles.buttonPrimary, { marginTop: 24, width: '100%' }]}
+                        style={[captureStyles.submitButton, { marginTop: 24, width: '100%' as const }]}
                     >
-                        <Text style={styles.buttonText}>Go Home</Text>
+                        <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>Go Home</Text>
                     </TouchableOpacity>
                 </View>
             ) : (

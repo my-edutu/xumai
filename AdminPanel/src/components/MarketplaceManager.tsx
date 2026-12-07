@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
     Package,
     ShieldCheck,
@@ -9,20 +9,12 @@ import {
     Plus,
     Search,
     MoreVertical,
-    CheckCircle2,
     XCircle,
-    Clock,
-    Download,
     FileText,
     Globe,
     Lock,
-    Unlock,
-    AlertTriangle,
-    TrendingUp,
-    Users,
-    ChevronRight
+    AlertTriangle
 } from 'lucide-react';
-import { supabase } from '../supabaseClient';
 
 // Types
 interface DataAsset {
@@ -157,8 +149,7 @@ export const MarketplaceManager = () => {
     const [authorizations] = useState<Authorization[]>(mockAuthorizations);
     const [purchases] = useState<Purchase[]>(mockPurchases);
     const [searchQuery, setSearchQuery] = useState('');
-    const [showCreateModal, setShowCreateModal] = useState(false);
-    const [selectedAsset, setSelectedAsset] = useState<DataAsset | null>(null);
+    const [, setShowCreateModal] = useState(false);
 
     // Stats
     const totalAssets = assets.length;

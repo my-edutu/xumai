@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -16,12 +16,10 @@ import {
   Bell,
   Search,
   ChevronRight,
-  Activity,
   AlertTriangle,
   CheckCircle2,
   Clock,
   ExternalLink,
-  Plus,
   Cpu,
   Database,
   BarChart3
@@ -39,6 +37,7 @@ import {
   Cell
 } from 'recharts';
 import { supabase } from './supabaseClient';
+import AdvancedConsole from './AdvancedConsole';
 import { datasetService } from './utils/datasetService';
 
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
@@ -102,7 +101,7 @@ const EmptyState = ({ message, sub, icon: Icon = Search }: any) => (
 
 // --- Page Modules ---
 
-const Overview = ({ setView }: { setView: (v: View) => void }) => {
+export const Overview = ({ setView }: { setView: (v: View) => void }) => {
   return (
     <div className="space-y-8 animate-slide-up pb-12">
       <header className="flex flex-col md:flex-row justify-between items-start md:items-end border-b border-white/5 pb-12 gap-8">
@@ -1178,7 +1177,7 @@ const Datasets = () => {
   );
 };
 
-const LedgerItem = ({ company, amount, date, type }: any) => (
+export const LedgerItem = ({ company, amount, date, type }: any) => (
   <div className="flex items-center justify-between p-5 bg-white/5 border border-white/10 rounded-3xl hover:border-blue-500/30 transition-all group">
     <div className="flex items-center gap-4">
       <div className="w-12 h-12 bg-blue-500/10 rounded-2xl flex items-center justify-center text-blue-500">
@@ -1286,7 +1285,7 @@ export default function App() {
 
   const getActiveView = () => {
     switch (activeView) {
-      case 'overview': return <AnalyticsDashboard />;
+      case 'overview': return <AdvancedConsole />;
       case 'analytics': return <AnalyticsDashboard />;
       case 'marketplace': return <MarketplaceManager />;
       case 'users': return <UserManagement />;
@@ -1350,6 +1349,7 @@ export default function App() {
         <nav className="flex-1 space-y-1.5 flex flex-col px-1 overflow-y-auto no-scrollbar">
 
           <SidebarLink active={activeView === 'analytics'} onClick={() => navigateTo('analytics')} icon={BarChart3} label="Analytics" />
+          <SidebarLink active={activeView === 'overview'} onClick={() => navigateTo('overview')} icon={Cpu} label="Advanced Intelligence" />
 
           <div className="mt-10 mb-5 px-6 text-[10px] font-semibold text-dim uppercase tracking-[0.2em] opacity-50">Intelligence</div>
           <SidebarLink active={activeView === 'users'} onClick={() => navigateTo('users')} icon={Users} label="User Directory" />

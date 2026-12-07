@@ -5,7 +5,7 @@
  * Following the official Clerk Expo documentation.
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { ClerkProvider as ClerkProviderBase, useUser, useAuth, useClerk, useSignIn, useSignUp, SignedIn, SignedOut } from '@clerk/clerk-expo';
 import * as SecureStore from 'expo-secure-store';
@@ -27,59 +27,67 @@ const tokenCache = {
         }
     },
 };
-import { isSupabaseConfigured, setSupabaseAccessTokenProvider } from '../supabaseClient';
+import { isSupabaseConfigured, setSupabaseAccessTokenProvider, supabase } from '../supabaseClient';
 
-// Get the publishable key from environment
-const getClerkPublishableKey = (): string => {
-    // 1. Try Expo/Metro environment (Primary for React Native)
-    if (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY) {
-        return process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
-    }
-
-    // 2. Try app.json > extra (fallback for EAS builds where .env is excluded)
-    const extraKey = Constants.expoConfig?.extra?.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
-    if (extraKey) {
-        return extraKey;
-    }
-
-    // 3. Try Vite environment (Fallback for potential pure web builds)
-    try {
-        const env = (process as any).env || {};
-        if (env.VITE_CLERK_PUBLISHABLE_KEY) return env.VITE_CLERK_PUBLISHABLE_KEY;
-    } catch (e) { }
-
-    console.warn('[Clerk] No publishable key found in environment. Please set EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY');
-    return '';
-};
-
-const publishableKey = getClerkPublishableKey();
+// Direct environment references are inlined by Metro and Vite.
+const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+    process.env.VITE_CLERK_PUBLISHABLE_KEY ||
+    Constants.expoConfig?.extra?.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY || '';
 
 /**
  * Connect Clerk's native session token to Supabase.
- * Supabase's native Clerk integration accepts Clerk's session token directly;
- * the deprecated JWT-template/session bridge must not be used here.
+ * GoTrue's setSession requires a real refresh token, which Clerk does not
+ * provide. The shared client attaches Clerk's access token to data requests
+ * while retaining its legacy GoTrue auth client.
  */
 const ClerkSupabaseSession: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const { getToken, isLoaded: isAuthLoaded } = useAuth();
+    const getTokenRef = useRef(getToken);
+    const [isProviderReady, setProviderReady] = useState(!isSupabaseConfigured);
+    getTokenRef.current = getToken;
+
+    const accessTokenProvider = useMemo(
+        () => async () => {
+            try {
+                const templateToken = await getTokenRef.current({ template: 'supabase' });
+                return templateToken ?? getTokenRef.current();
+            } catch {
+                return getTokenRef.current();
+            }
+        },
+        [],
+    );
 
     useEffect(() => {
-        if (!isAuthLoaded || !isSupabaseConfigured) return;
+        if (!isSupabaseConfigured) {
+            setProviderReady(true);
+            return;
+        }
 
-        setSupabaseAccessTokenProvider(async () => getToken() ?? null);
+        if (!isAuthLoaded) {
+            setSupabaseAccessTokenProvider(null);
+            setProviderReady(false);
+            return;
+        }
+
+        setSupabaseAccessTokenProvider(accessTokenProvider);
+        setProviderReady(true);
         return () => setSupabaseAccessTokenProvider(null);
-    }, [getToken, isAuthLoaded]);
+    }, [accessTokenProvider, isAuthLoaded]);
+
+    // Do not mount consumers until the provider is installed. This prevents a
+    // child effect from issuing a request with the anon key during auth startup.
+    if (isSupabaseConfigured && (!isAuthLoaded || !isProviderReady)) {
+        return null;
+    }
 
     return <>{children}</>;
 };
 
 /**
- * User provisioning belongs to a trusted Clerk webhook.
- *
- * The current SQL bootstrap still models public.users.id as a Supabase Auth
- * UUID, while native Clerk tokens expose a string sub claim. A browser-side
- * upsert would therefore fail and could make the UI report a false-ready
- * account. Keep this diagnostic until the canonical identity migration is
- * deployed and verified against the production database.
+ * Sync the signed-in Clerk profile by its verified Clerk subject. The deployed
+ * users table uses a text identity, so the subject is the only safe conflict
+ * key; never replace a primary key by matching on a mutable email address.
  */
 const ClerkSupabaseSync: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const { user, isLoaded } = useUser();
@@ -91,10 +99,26 @@ const ClerkSupabaseSync: React.FC<{ children: React.ReactNode }> = ({ children }
             return;
         }
 
-        console.warn(
-            '[ClerkSync] Account provisioning is waiting for the deployed Clerk identity migration. '
-            + `Clerk user ${user.id} must map to the canonical database identity before data writes are enabled.`
-        );
+        const syncUserToSupabase = async () => {
+            try {
+                const { error } = await supabase.from('users').upsert({
+                    id: user.id,
+                    email: user.primaryEmailAddress?.emailAddress || '',
+                    full_name: user.fullName || user.firstName || 'Contributor',
+                    avatar_url: user.imageUrl || null,
+                    updated_at: new Date().toISOString(),
+                }, { onConflict: 'id' });
+
+                if (error) {
+                    console.warn('[ClerkSync] Error syncing user to Supabase:', error.message);
+                }
+            } catch (error: unknown) {
+                const message = error instanceof Error ? error.message : 'Unknown sync error';
+                console.warn('[ClerkSync] Network error:', message);
+            }
+        };
+
+        void syncUserToSupabase();
     }, [user, isLoaded]);
 
     return <>{children}</>;

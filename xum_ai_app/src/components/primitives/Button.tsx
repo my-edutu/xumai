@@ -141,6 +141,8 @@ export const Button: React.FC<ButtonProps> = ({
         {
             height: config.height,
             paddingHorizontal: config.paddingHorizontal,
+            // Keep the percentage width as a literal DimensionValue so the
+            // composed RN style array remains assignable to ViewStyle.
             width: fullWidth ? ('100%' as const) : undefined,
         },
         variantStyles.container,

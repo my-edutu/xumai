@@ -11,6 +11,7 @@ import {
     Easing,
     Platform,
 } from 'react-native';
+import { useAudioRecorder, RecordingPresets } from 'expo-audio';
 import { Audio } from 'expo-av';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
@@ -30,7 +31,7 @@ export const VoiceTaskScreen: React.FC<VoiceTaskScreenProps> = ({ onNavigate, se
     const { theme } = useTheme();
     const styles = createGlobalStyles(theme);
     const captureStyles = createCaptureStyles(theme);
-    const audioRecorder = useRef<Audio.Recording | null>(null);
+    const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
     const {
         currentPrompt,
         completedTasks,
@@ -74,17 +75,6 @@ export const VoiceTaskScreen: React.FC<VoiceTaskScreenProps> = ({ onNavigate, se
         return () => {
             if (sound) {
                 sound.unloadAsync();
-            }
-            if (audioRecorder.current) {
-                MediaCapture.cancelAudioRecording(audioRecorder.current).catch(() => {
-                    // Best-effort cleanup only.
-                });
-                Audio.setAudioModeAsync({
-                    allowsRecordingIOS: false,
-                }).catch(() => {
-                    // Best-effort cleanup only.
-                });
-                audioRecorder.current = null;
             }
         };
     }, [sound]);
@@ -137,13 +127,7 @@ export const VoiceTaskScreen: React.FC<VoiceTaskScreenProps> = ({ onNavigate, se
     // Handle recording toggle
     const handleRecordToggle = async () => {
         if (isRecording) {
-            const result = await MediaCapture.stopAudioRecording(audioRecorder.current ?? undefined);
-            audioRecorder.current = null;
-            await Audio.setAudioModeAsync({
-                allowsRecordingIOS: false,
-            }).catch(() => {
-                // Best-effort cleanup only.
-            });
+            const result = await MediaCapture.stopAudioRecording(audioRecorder);
             stopRecording();
 
             if (result.success && result.uri) {
@@ -156,17 +140,11 @@ export const VoiceTaskScreen: React.FC<VoiceTaskScreenProps> = ({ onNavigate, se
             const permission = await MediaCapture.requestAudioPermission();
             if (permission.granted) {
                 try {
-                    await Audio.setAudioModeAsync({
-                        allowsRecordingIOS: true,
-                        playsInSilentModeIOS: true,
-                    });
+                    // Start new recording session - IMPORTANT: prepare again
+                    await audioRecorder.prepareToRecordAsync(RecordingPresets.HIGH_QUALITY);
 
-                    const { recording } = await Audio.Recording.createAsync(
-                        Audio.RecordingOptionsPresets.HIGH_QUALITY
-                    );
-                    audioRecorder.current = recording;
-
-                    if (recording) {
+                    const started = await MediaCapture.startAudioRecording(audioRecorder);
+                    if (started) {
                         startRecording();
                         setShowInputForm(false);
                     } else {
@@ -249,7 +227,6 @@ export const VoiceTaskScreen: React.FC<VoiceTaskScreenProps> = ({ onNavigate, se
             await sound.unloadAsync();
             setSound(null);
         }
-        audioRecorder.current = null;
         setIsPlaying(false);
         setLastCheckResult(null);
         setReviewMode(false);

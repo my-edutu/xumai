@@ -15,9 +15,12 @@ import { Avatar, Badge, Card } from '../components/primitives';
 import { SPACING, TYPOGRAPHY, LAYOUT, SHADOWS, TEXT_STYLES } from '../constants/designTokens';
 import { rgba } from '../utils/styleUtils';
 import { getTaskTypeFromIcon, normalizeScreen } from '../navigation/taskRouting';
+import { ADVANCED_MODULE_META, moduleAccess } from '../constants/advancedModules';
+import { ADVANCED_MODULES, getContributorCatalog, type ContributorCatalogEntry } from '../services/advancedContributorService';
+import { useAuth } from '../context/ClerkProvider';
 
 interface HomeProps {
-    onNavigate: (s: ScreenName, params?: any) => void;
+    onNavigate: (s: ScreenName, params?: Record<string, unknown>) => void;
     balance: number;
     onOpenNeuralInput: () => void;
     onOpenContributorHub: () => void;
@@ -45,6 +48,20 @@ export const HomeScreen = ({
     const [streakDays, setStreakDays] = useState(0);
     const [refreshing, setRefreshing] = useState(false);
     const [selectedCategory, setSelectedCategory] = useState('All');
+    const {getToken} = useAuth();
+    const [catalog,setCatalog] = useState<ContributorCatalogEntry[]>([]);
+    const [catalogLoading,setCatalogLoading] = useState(true);
+    const [catalogRefresh,setCatalogRefresh] = useState(0);
+    useEffect(() => {
+        let live = true;
+        setCatalog([]);
+        if (!session?.user?.id) {setCatalogLoading(false);return;}
+        setCatalogLoading(true);
+        getContributorCatalog(getToken).then(rows => {if(live)setCatalog(rows);})
+            .catch(() => {if(live)setCatalog([]);})
+            .finally(() => {if(live)setCatalogLoading(false);});
+        return () => {live=false;};
+    },[session?.user?.id,getToken,catalogRefresh]);
 
     useEffect(() => {
         if (!session?.user?.id) return;
@@ -84,6 +101,7 @@ export const HomeScreen = ({
     const onRefresh = React.useCallback(async () => {
         if (!session?.user?.id) return;
         setRefreshing(true);
+        setCatalogRefresh(value=>value+1);
         try {
             const [fTasks, dMissions, uStats, periodStats, campaigns] = await Promise.all([
                 getFeaturedTasks(),
@@ -242,6 +260,40 @@ export const HomeScreen = ({
                         </View>
                     </ImageBackground>
                 </TouchableOpacity>
+
+                {/* XUM AI 2.0 Advanced Modules */}
+                <View style={{ marginBottom: SPACING.lg }}>
+                    <View style={styles.sectionHeader}>
+                        <View>
+                            <Text style={[TEXT_STYLES.h6, { color: theme.text }]}>Advanced intelligence</Text>
+                            <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 3 }}>Choose a module to view tasks or start training.</Text>
+                        </View>
+                        <TouchableOpacity onPress={() => onNavigate(ScreenName.ADVANCED_CONTRIBUTOR_HOME)}>
+                            <Text style={[TEXT_STYLES.label, { color: '#c084fc' }]}>Explore all</Text>
+                        </TouchableOpacity>
+                    </View>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: SPACING.md, gap: SPACING.sm }}>
+                        {ADVANCED_MODULES.map(module => {
+                            const meta=ADVANCED_MODULE_META[module];
+                            const access=moduleAccess(catalog.find(row=>row.module===module));
+                            return (
+                            <TouchableOpacity
+                                key={module}
+                                disabled={!access.screen}
+                                onPress={() => access.screen && onNavigate(access.screen, {module})}
+                                style={{ width: 156, minHeight: 124, borderRadius: 18, padding: 14, backgroundColor: theme.surface, borderWidth: 1, borderColor: `${meta.color}45`, justifyContent: 'space-between' }}
+                            >
+                                <View style={{ width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: `${meta.color}20` }}>
+                                    <MaterialIcons name={meta.icon} size={19} color={meta.color} />
+                                </View>
+                                <View>
+                                    <Text style={{ color: theme.text, fontSize: 13, fontWeight: '900' }}>{meta.label}</Text>
+                                    <Text numberOfLines={2} style={{ color: theme.textSecondary, fontSize: 10, lineHeight: 14, marginTop: 3 }}>{catalogLoading ? 'Checking availability…' : access.label}</Text>
+                                </View>
+                            </TouchableOpacity>
+                        );})}
+                    </ScrollView>
+                </View>
 
                 {/* Featured Tasks Section */}
                 {featuredTasks.length > 0 && (

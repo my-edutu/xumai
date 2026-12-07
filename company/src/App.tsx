@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import AdvancedConsole from './AdvancedConsole';
 import ProjectDetail from './pages/ProjectDetail';
 import Billing from './pages/Billing';
 import Analytics from './pages/Analytics';
@@ -139,6 +140,7 @@ export default function App() {
                         onClick={() => navigateTo('analytics')}
                         collapsed={!sidebarOpen}
                     />
+                    <SidebarItem icon={<Briefcase size={20}/>} label="Advanced Intelligence" active={activeTab==='advanced'} onClick={()=>navigateTo('advanced')} collapsed={!sidebarOpen}/>
                     <SidebarItem
                         icon={<Briefcase size={20} />}
                         label="Workspaces"
@@ -209,7 +211,7 @@ export default function App() {
                         project={selectedProject}
                         onBack={() => setSelectedProject(null)}
                     />
-                ) : activeTab === 'projects' ? (
+                ) : activeTab === 'advanced' ? <AdvancedConsole /> : activeTab === 'projects' ? (
                     <div className="animate-slide-up">
                         <header className="flex justify-between items-center mb-12 text-white">
                             <div>

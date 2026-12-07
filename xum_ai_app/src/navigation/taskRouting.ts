@@ -54,6 +54,11 @@ export const CANONICAL_SCREEN_NAMES = new Set<ScreenName>([
     ScreenName.PROMPT_GENIUS,
     ScreenName.GAP_DASHBOARD,
     ScreenName.DATA_SALES,
+    ScreenName.ADVANCED_CONTRIBUTOR_HOME,
+    ScreenName.ADVANCED_MARKETPLACE,
+    ScreenName.ADVANCED_TASK,
+    ScreenName.ADVANCED_REVIEWS,
+    ScreenName.ADVANCED_TRAINING,
 ]);
 
 const TASK_SCREEN_BY_TYPE: Record<string, ScreenName> = {

@@ -86,6 +86,13 @@ export enum ScreenName {
   // Dataset Marketplace
   DATA_SALES = 'DATA_SALES',
 
+  // XUM AI 2.0 advanced contributor flow
+  ADVANCED_CONTRIBUTOR_HOME = 'ADVANCED_CONTRIBUTOR_HOME',
+  ADVANCED_MARKETPLACE = 'ADVANCED_MARKETPLACE',
+  ADVANCED_TASK = 'ADVANCED_TASK',
+  ADVANCED_REVIEWS = 'ADVANCED_REVIEWS',
+  ADVANCED_TRAINING = 'ADVANCED_TRAINING',
+
   // XUM Judge — Quality & Safety
   SAFETY_SCORING = 'SAFETY_SCORING',
   CULTURAL_APPROPRIATENESS = 'CULTURAL_APPROPRIATENESS',
@@ -106,7 +113,10 @@ export interface UserProfile {
   user_id?: string;
   full_name: string;
   balance: number;
-  role: 'worker' | 'admin' | 'contributor';
+  role: 'worker' | 'admin' | 'contributor' | 'company';
+  level?: number;
+  current_xp?: number;
+  target_xp?: number;
   precision_score?: number;
   total_tasks_completed?: number;
   created_at?: string;
@@ -118,7 +128,12 @@ export interface UserProfile {
 // ============================================================================
 
 export type TaskDifficulty = 'Easy' | 'Medium' | 'Hard';
-export type TaskType = 'audio' | 'text' | 'image' | 'validation' | 'linguasense' | 'video' | 'rlhf';
+/**
+ * Task protocol names used by the database and legacy capture flows.
+ * `audio` is the persisted task value; `voice` remains supported by the
+ * contributor capture API for backwards compatibility.
+ */
+export type TaskType = 'audio' | 'voice' | 'text' | 'image' | 'validation' | 'linguasense' | 'video' | 'rlhf';
 
 export interface Task {
   id: string;

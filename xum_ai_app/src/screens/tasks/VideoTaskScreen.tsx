@@ -10,8 +10,8 @@ import {
     Dimensions,
     Platform,
 } from 'react-native';
-import { useCameraPermissions, launchCameraAsync, UIImagePickerControllerQualityType } from 'expo-image-picker';
-import { Audio } from 'expo-av';
+import { useCameraPermissions, launchCameraAsync, MediaTypeOptions, UIImagePickerControllerQualityType } from 'expo-image-picker';
+import { AudioModule } from 'expo-audio';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useTheme } from '../../context/ThemeContext';
@@ -71,7 +71,7 @@ export const VideoTaskScreen: React.FC<VideoTaskScreenProps> = ({ onNavigate, se
             }
 
             // 2. Audio Permissions
-            const audioStatus = await Audio.requestPermissionsAsync();
+            const audioStatus = await AudioModule.requestRecordingPermissionsAsync();
             if (!audioStatus.granted) {
                 Alert.alert('Permission Required', 'Microphone access is needed for video audio.');
                 return;
@@ -79,7 +79,7 @@ export const VideoTaskScreen: React.FC<VideoTaskScreenProps> = ({ onNavigate, se
 
             // 3. Launch Camera directly
             const result = await launchCameraAsync({
-                mediaTypes: ['videos'],
+                mediaTypes: MediaTypeOptions.Videos,
                 videoMaxDuration: 15,
                 quality: UIImagePickerControllerQualityType.Medium,
                 allowsEditing: false,

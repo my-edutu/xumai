@@ -93,7 +93,7 @@ export const AccountTypeScreen: React.FC<AccountTypeScreenProps> = ({ onNavigate
             style={[styles.container, { backgroundColor: '#0f172a' }]} // Fallback color
             resizeMode="cover"
         >
-            <StatusBar barStyle="light-content" />
+            <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
             {/* Dark overlay for readability */}
             <LinearGradient

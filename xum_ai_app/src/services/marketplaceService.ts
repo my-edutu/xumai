@@ -1,15 +1,77 @@
 import { isSupabaseConfigured, supabase } from '../supabaseClient';
+import { Task, TaskDifficulty, TaskType } from '../types';
 import {
     FeaturedTask,
     AdminTask,
-    TaskType
 } from './types';
-import { Task } from '../types';
 import { getUserTaskStats } from './taskService';
 import { JudgeUnlockStats, normalizeJudgeUnlockStats } from './judgeUnlock';
 import { getTaskScreen } from '../navigation/taskRouting';
 
 export { normalizeJudgeUnlockStats } from './judgeUnlock';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function normalizeTaskType(value: unknown): TaskType | null {
+    if (typeof value !== 'string') return null;
+    switch (value.toLowerCase()) {
+        case 'audio':
+        case 'voice':
+            return 'audio';
+        case 'image':
+        case 'video':
+        case 'text':
+        case 'validation':
+        case 'linguasense':
+        case 'rlhf':
+            return value.toLowerCase() as TaskType;
+        default:
+            return null;
+    }
+}
+
+function normalizeTaskDifficulty(value: unknown): TaskDifficulty {
+    if (typeof value !== 'string') return 'Medium';
+    switch (value.toLowerCase()) {
+        case 'easy': return 'Easy';
+        case 'hard': return 'Hard';
+        default: return 'Medium';
+    }
+}
+
+function numberValue(value: unknown): number | null {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+}
+
+function mapActiveTask(value: unknown): Task | null {
+    if (!isRecord(value) || typeof value.id !== 'string' || typeof value.title !== 'string') return null;
+
+    const type = normalizeTaskType(value.task_type);
+    const reward = numberValue(value.reward) ?? numberValue(value.reward_per_submission);
+    if (!type || reward === null) return null;
+
+    return {
+        id: value.id,
+        title: value.title,
+        description: typeof value.description === 'string' ? value.description : '',
+        reward,
+        timeEstimate: typeof value.time_estimate === 'string' && value.time_estimate.trim() !== ''
+            ? value.time_estimate
+            : '2 min',
+        difficulty: normalizeTaskDifficulty(value.difficulty),
+        type,
+        priority: typeof value.is_priority === 'boolean' ? value.is_priority : undefined,
+        created_at: typeof value.created_at === 'string' ? value.created_at : undefined,
+        expires_at: typeof value.deadline === 'string' ? value.deadline : undefined,
+    };
+}
 
 // Helper to check Supabase config
 const ensureSupabase = (context: string) => {
@@ -104,18 +166,20 @@ export async function getActiveTasks(): Promise<Task[]> {
             .eq('status', 'active');
 
         // 10s timeout
-        const timeoutPromise = new Promise<{ data: any; error: any }>((_, reject) =>
+        const timeoutPromise = new Promise<never>((_, reject) =>
             setTimeout(() => reject(new Error('Request timed out')), 10000)
         );
 
-        const { data, error } = await Promise.race([fetchPromise, timeoutPromise]) as any;
+        const { data, error } = await Promise.race([fetchPromise, timeoutPromise]);
 
         if (error) {
             console.warn('[ActiveTasks] Query error:', error.message);
             return [];
         }
 
-        return data || [];
+        return (Array.isArray(data) ? data : [])
+            .map(mapActiveTask)
+            .filter((task): task is Task => task !== null);
     } catch (err: any) {
         console.warn('[ActiveTasks] Network error:', err.message);
         return [];
@@ -145,8 +209,9 @@ export async function checkJudgeUnlock(userId: string): Promise<JudgeUnlockStats
         }
 
         return normalizeJudgeUnlockStats(data);
-    } catch (err: any) {
-        console.warn('[JudgeUnlock] RPC request failed:', err?.message || 'Unknown error');
+    } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Unknown error';
+        console.warn('[JudgeUnlock] RPC request failed:', message);
         return lockedStats;
     }
 }

@@ -63,7 +63,7 @@ function buildFingerprint(userId: string, sampleBase64: string, fileSize: number
 /**
  * Run all pre-submission checks on a media file.
  *
- * @param fileUri         Local file URI (e.g. from expo-image-picker or audio recording)
+ * @param fileUri         Local file URI (e.g. from expo-image-picker / expo-audio)
  * @param taskType        'voice' | 'image' | 'video'
  * @param userId          Clerk / Supabase user ID
  * @param fileSizeBytes   Optional; if omitted the service will stat the file.

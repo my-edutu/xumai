@@ -1,0 +1,14 @@
+{
+  "name": "xum-code-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test sandbox.test.mjs",
+    "start": "node worker.mjs",
+    "test:python": "node --test python.integration.mjs"
+  },
+  "dependencies": {
+    "acorn": "8.16.0",
+    "quickjs-emscripten": "0.32.0"
+  }
+}

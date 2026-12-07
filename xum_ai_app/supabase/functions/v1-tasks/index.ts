@@ -1,7 +1,6 @@
-import { serve } from "https://deno.land/std@0.177.0/http/server.ts"
 import { authenticate, supabaseAdmin, logApiRequest } from '../_shared/auth.ts'
 
-serve(async (req) => {
+Deno.serve(async (req) => {
     const url = new URL(req.url);
     const path = url.pathname;
     const method = req.method;
@@ -132,9 +131,8 @@ serve(async (req) => {
         await logApiRequest(authResult.key_id, path, 404, ip);
         return new Response(JSON.stringify({ error: 'Route not found.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
 
-    } catch (error) {
-        const message = error instanceof Error ? error.message : 'Internal server error.';
+    } catch {
         await logApiRequest('', path, 500, ip);
-        return new Response(JSON.stringify({ error: message }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ error: 'The request could not be completed.' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
     }
 });

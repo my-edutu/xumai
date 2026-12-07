@@ -10,7 +10,7 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { TaskService } from '../services/taskService';
-import { TaskSubmission } from '../services/types';
+import type { SubmissionStatus, TaskSubmission } from '../services/types';
 import { ScreenName } from '../types';
 import { createGlobalStyles, createCaptureStyles } from '../styles';
 
@@ -19,17 +19,59 @@ interface RecordsScreenProps {
     session: any;
 }
 
+interface RecordItem {
+    id?: string;
+    task_type: string;
+    status: SubmissionStatus;
+    total_reward: number;
+    created_at: string;
+}
+
+/**
+ * The submissions query returns the database row (with task fields nested in
+ * submission_data), while the legacy service type describes the flattened
+ * submission contract. Normalize both shapes at the screen boundary so the
+ * activity feed remains useful with the current `submissions` table.
+ */
+const normalizeSubmission = (submission: TaskSubmission): RecordItem => {
+    const row = submission as unknown as Partial<TaskSubmission> & {
+        created_at?: string;
+        submitted_at?: string;
+        submission_data?: Record<string, unknown>;
+    };
+    const payload = row.submission_data ?? {};
+    const rewardValue = row.total_reward ?? payload.total_reward;
+    const parsedReward = typeof rewardValue === 'number' ? rewardValue : Number(rewardValue ?? 0);
+    const knownStatuses: SubmissionStatus[] = ['pending', 'reviewing', 'approved', 'rejected'];
+    const status = knownStatuses.includes(row.status as SubmissionStatus)
+        ? row.status as SubmissionStatus
+        : 'pending';
+
+    return {
+        id: row.id,
+        task_type: typeof row.task_type === 'string'
+            ? row.task_type
+            : typeof payload.task_type === 'string' ? payload.task_type : 'text',
+        status,
+        total_reward: Number.isFinite(parsedReward) ? parsedReward : 0,
+        created_at: row.created_at ?? row.submitted_at ?? new Date().toISOString(),
+    };
+};
+
 export const RecordsScreen: React.FC<RecordsScreenProps> = ({ onNavigate, session }) => {
     const { theme } = useTheme();
     const styles = createGlobalStyles(theme);
     const captureStyles = createCaptureStyles(theme);
     const [activeFilter, setActiveFilter] = useState<'daily' | 'weekly' | 'monthly' | 'all'>('all');
-    const [submissions, setSubmissions] = useState<TaskSubmission[]>([]);
+    const [submissions, setSubmissions] = useState<RecordItem[]>([]);
     const [stats, setStats] = useState<any>(null);
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
-        if (!session?.user?.id) return;
+        if (!session?.user?.id) {
+            setIsLoading(false);
+            return;
+        }
 
         const loadData = async () => {
             setIsLoading(true);
@@ -38,7 +80,7 @@ export const RecordsScreen: React.FC<RecordsScreenProps> = ({ onNavigate, sessio
                     TaskService.getUserSubmissions(session.user.id, { limit: 50 }),
                     TaskService.getUserTaskStats(session.user.id)
                 ]);
-                setSubmissions(subs);
+                setSubmissions(subs.map(normalizeSubmission));
                 setStats(userStats);
             } catch (error) {
                 console.error('Error loading records:', error);
@@ -49,6 +91,19 @@ export const RecordsScreen: React.FC<RecordsScreenProps> = ({ onNavigate, sessio
 
         loadData();
     }, [session?.user?.id]);
+
+    const filteredSubmissions = submissions.filter((record) => {
+        if (activeFilter === 'all') return true;
+        const submittedAt = new Date(record.created_at);
+        if (Number.isNaN(submittedAt.getTime())) return true;
+
+        const now = new Date();
+        const ageMs = now.getTime() - submittedAt.getTime();
+        const dayMs = 24 * 60 * 60 * 1000;
+        if (activeFilter === 'daily') return ageMs < dayMs;
+        if (activeFilter === 'weekly') return ageMs < 7 * dayMs;
+        return ageMs < 31 * dayMs;
+    });
 
     const getActivityIcon = (type: string) => {
         switch (type) {
@@ -156,9 +211,9 @@ export const RecordsScreen: React.FC<RecordsScreenProps> = ({ onNavigate, sessio
                 {/* Activity List */}
                 <Text style={[styles.sectionTitle, { color: theme.text, marginBottom: 16 }]}>RECENT ACTIVITY</Text>
 
-                {submissions.length > 0 ? (
-                    submissions.map((record) => (
-                        <View key={record.id} style={[captureStyles.optionCard, { backgroundColor: theme.surface, borderColor: theme.border, marginBottom: 12 }]}>
+                {filteredSubmissions.length > 0 ? (
+                    filteredSubmissions.map((record, index) => (
+                        <View key={record.id ?? `${record.created_at}-${index}`} style={[captureStyles.optionCard, { backgroundColor: theme.surface, borderColor: theme.border, marginBottom: 12 }]}>
                             <View style={[captureStyles.optionIconBox, { backgroundColor: `${getActivityColor(record.task_type)}15` }]}>
                                 <MaterialIcons name={getActivityIcon(record.task_type) as any} size={24} color={getActivityColor(record.task_type)} />
                             </View>

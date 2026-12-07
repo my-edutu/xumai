@@ -70,3 +70,6 @@ export * from './types';
 
 // Media capture
 export * from './mediaCapture';
+
+// XUM AI 2.0 contributor modules
+export * from './advancedContributorService';

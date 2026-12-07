@@ -14,6 +14,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { requestWithdrawal, verifyWithdrawalOtp } from '../services/walletService';
+import { useAuth } from '../context/ClerkProvider';
+import { getContributorEarnings, ContributorEarning } from '../services/advancedContributorService';
 import { Transaction } from '../services/types';
 import { UserService } from '../services/userService';
 import { ScreenName } from '../types';
@@ -43,6 +45,7 @@ export const WalletScreen: React.FC<WalletScreenProps> = ({
     accountType
 }) => {
     const { theme } = useTheme();
+    const { getToken } = useAuth();
     const [isWithdrawing, setIsWithdrawing] = useState(false);
     const [showWithdrawModal, setShowWithdrawModal] = useState(false);
     const [paymentMethod, setPaymentMethod] = useState<'bank' | 'paypal' | 'mobile' | 'usdt'>('bank');
@@ -65,12 +68,31 @@ export const WalletScreen: React.FC<WalletScreenProps> = ({
     const [isVerifyingOTP, setIsVerifyingOTP] = useState(false);
     const [pendingWithdrawalId, setPendingWithdrawalId] = useState<string | null>(null);
     const [isLoadingPayments, setIsLoadingPayments] = useState(true);
+    const [advancedEarnings, setAdvancedEarnings] = useState<ContributorEarning[]>([]);
+    const [isLoadingAdvancedEarnings, setIsLoadingAdvancedEarnings] = useState(false);
 
     useEffect(() => {
         if (session?.user?.id) {
             fetchPaymentMethods();
         }
     }, [session?.user?.id]);
+
+    useEffect(() => {
+        let active = true;
+        const loadAdvancedEarnings = async () => {
+            setIsLoadingAdvancedEarnings(true);
+            try {
+                const rows = await getContributorEarnings(async (options) => getToken({ template: options?.template || 'supabase' }));
+                if (active) setAdvancedEarnings(rows);
+            } catch (error) {
+                console.warn('[Wallet] Advanced earnings unavailable:', error);
+            } finally {
+                if (active) setIsLoadingAdvancedEarnings(false);
+            }
+        };
+        loadAdvancedEarnings();
+        return () => { active = false; };
+    }, [getToken, session?.user?.id]);
 
     const fetchPaymentMethods = async () => {
         setIsLoadingPayments(true);
@@ -312,6 +334,36 @@ export const WalletScreen: React.FC<WalletScreenProps> = ({
                         </View>
                     </View>
                 </View>
+
+                <TouchableOpacity
+                    onPress={() => onNavigate(ScreenName.ADVANCED_CONTRIBUTOR_HOME)}
+                    style={{ marginTop: 16, borderRadius: 18, padding: 16, backgroundColor: theme.surface, borderWidth: 1, borderColor: '#c084fc55' }}
+                >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                        <View style={{ width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#c084fc20' }}>
+                            <MaterialIcons name="hub" size={23} color="#c084fc" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                            <Text style={{ color: theme.text, fontSize: 15, fontWeight: '900' }}>Advanced contributor earnings</Text>
+                            <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 3 }}>Reason, Agent, Robotics, Code, Verify, Shield, Synthetic and Studio</Text>
+                        </View>
+                        <MaterialIcons name="arrow-forward" size={20} color="#c084fc" />
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+                        <View style={{ flex: 1, borderRadius: 12, padding: 10, backgroundColor: theme.background }}>
+                            <Text style={{ color: theme.textSecondary, fontSize: 10, fontWeight: '800', textTransform: 'uppercase' }}>Items</Text>
+                            <Text style={{ color: theme.text, fontSize: 17, fontWeight: '900', marginTop: 3 }}>{isLoadingAdvancedEarnings ? '…' : advancedEarnings.length}</Text>
+                        </View>
+                        <View style={{ flex: 1, borderRadius: 12, padding: 10, backgroundColor: theme.background }}>
+                            <Text style={{ color: theme.textSecondary, fontSize: 10, fontWeight: '800', textTransform: 'uppercase' }}>Held</Text>
+                            <Text style={{ color: '#fbbf24', fontSize: 17, fontWeight: '900', marginTop: 3 }}>{isLoadingAdvancedEarnings ? '…' : advancedEarnings.filter((item) => item.state === 'held').length}</Text>
+                        </View>
+                        <View style={{ flex: 1, borderRadius: 12, padding: 10, backgroundColor: theme.background }}>
+                            <Text style={{ color: theme.textSecondary, fontSize: 10, fontWeight: '800', textTransform: 'uppercase' }}>State</Text>
+                            <Text style={{ color: '#34d399', fontSize: 17, fontWeight: '900', marginTop: 3 }}>{advancedEarnings.some((item) => item.state === 'held') ? 'Review' : 'Open'}</Text>
+                        </View>
+                    </View>
+                </TouchableOpacity>
 
 
                 <Text style={walletStyles.historyTitleRedesign}>Recent Activity</Text>

@@ -8,10 +8,10 @@
 import { supabase, isSupabaseConfigured } from '../supabaseClient';
 import * as FileSystem from 'expo-file-system/legacy';
 import { decode } from 'base64-arraybuffer';
-import { Task, SubmissionMetadata } from '../types';
+import { SubmissionMetadata } from '../types';
 import { PromptService } from './promptService';
 import { QualityService } from './qualityService';
-import {
+import type {
     TaskType,
     SubmissionStatus,
     TaskPrompt,
@@ -29,6 +29,17 @@ import {
     ValidationTask
 } from './types';
 
+// Preserve the original task-service type surface for legacy consumers while
+// keeping the definitions centralized in services/types.ts.
+export type {
+    TaskType,
+    SubmissionStatus,
+    TaskPrompt,
+    TaskSubmission,
+    UploadResult,
+    SubmissionResult,
+} from './types';
+
 // ============================================================================
 // GUARD HELPER
 // ============================================================================
@@ -41,12 +52,120 @@ function ensureSupabase(tag: string): boolean {
     return true;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function numberValue(value: unknown): number | undefined {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : undefined;
+    }
+    return undefined;
+}
+
+function taskTypeValue(value: unknown): TaskType | undefined {
+    if (typeof value !== 'string') return undefined;
+    switch (value.toLowerCase()) {
+        case 'audio':
+        case 'voice':
+            return value.toLowerCase() as TaskType;
+        case 'image':
+        case 'video':
+        case 'text':
+        case 'validation':
+        case 'linguasense':
+        case 'rlhf':
+            return value.toLowerCase() as TaskType;
+        default:
+            return undefined;
+    }
+}
+
+function submissionStatusValue(value: unknown): SubmissionStatus | undefined {
+    if (value === 'pending' || value === 'reviewing' || value === 'approved' ||
+        value === 'rejected' || value === 'revision_requested') {
+        return value;
+    }
+    return undefined;
+}
+
+interface SubmissionDefaults {
+    userId: string;
+    promptId: string;
+    taskType: TaskType;
+    fileUrl?: string;
+    baseReward?: number;
+    bonusReward?: number;
+    totalReward?: number;
+    sessionId?: string;
+}
+
+function normalizeTaskSubmission(value: unknown, defaults: SubmissionDefaults): TaskSubmission | null {
+    if (!isRecord(value)) return null;
+
+    const submissionData = isRecord(value.submission_data) ? value.submission_data : {};
+    const task = isRecord(value.tasks) ? value.tasks : {};
+    const taskType = taskTypeValue(value.task_type) ?? taskTypeValue(submissionData.task_type) ??
+        taskTypeValue(task.task_type) ?? defaults.taskType;
+    const userId = typeof value.user_id === 'string' ? value.user_id : defaults.userId;
+    const taskId = typeof value.task_id === 'string' ? value.task_id : undefined;
+    const promptId = typeof value.prompt_id === 'string'
+        ? value.prompt_id
+        : taskId ?? defaults.promptId;
+    const baseReward = numberValue(value.base_reward) ?? numberValue(submissionData.base_reward) ?? defaults.baseReward ?? 0;
+    const bonusReward = numberValue(value.bonus_reward) ?? numberValue(submissionData.bonus_reward) ?? defaults.bonusReward ?? 0;
+    const totalReward = numberValue(value.total_reward) ?? numberValue(submissionData.total_reward) ??
+        (defaults.totalReward ?? baseReward + bonusReward);
+    const fileUrl = typeof value.file_url === 'string'
+        ? value.file_url
+        : typeof submissionData.file_url === 'string'
+            ? submissionData.file_url
+            : defaults.fileUrl ?? '';
+    const status = submissionStatusValue(value.status) ?? 'pending';
+    const metadata = isRecord(submissionData.metadata) ? submissionData.metadata : undefined;
+
+    return {
+        id: typeof value.id === 'string' ? value.id : undefined,
+        user_id: userId,
+        prompt_id: promptId,
+        task_id: taskId,
+        campaign_id: typeof value.campaign_id === 'string'
+            ? value.campaign_id
+            : typeof submissionData.campaign_id === 'string'
+                ? submissionData.campaign_id
+                : undefined,
+        task_type: taskType,
+        file_url: fileUrl,
+        file_size: numberValue(value.file_size) ?? numberValue(submissionData.file_size),
+        duration_seconds: numberValue(value.duration_seconds) ?? numberValue(submissionData.duration_seconds),
+        translation_text: typeof submissionData.translation_text === 'string' ? submissionData.translation_text : undefined,
+        description: typeof submissionData.description === 'string' ? submissionData.description : undefined,
+        status,
+        base_reward: baseReward,
+        bonus_reward: bonusReward,
+        total_reward: totalReward,
+        session_id: typeof value.session_id === 'string'
+            ? value.session_id
+            : typeof submissionData.session_id === 'string'
+                ? submissionData.session_id
+                : defaults.sessionId,
+        metadata,
+        created_at: typeof value.created_at === 'string' ? value.created_at : undefined,
+        submitted_at: typeof value.submitted_at === 'string' ? value.submitted_at : undefined,
+        reviewed_at: typeof value.reviewed_at === 'string' ? value.reviewed_at : undefined,
+        rejection_reason: typeof value.rejection_reason === 'string' ? value.rejection_reason : undefined,
+    };
+}
+
 // ============================================================================
 // STORAGE BUCKETS
 // ============================================================================
 
 const STORAGE_BUCKETS: Record<string, string> = {
     voice: 'voice-recordings',
+    audio: 'voice-recordings',
     image: 'image-captures',
     video: 'video-recordings',
     text: 'text-artifacts',
@@ -137,6 +256,7 @@ export async function uploadFile(
 function getContentType(taskType: TaskType, extension: string): string {
     switch (taskType) {
         case 'voice':
+        case 'audio':
             if (extension === 'webm') return 'audio/webm';
             if (extension === 'm4a') return 'audio/m4a';
             return 'audio/mpeg';
@@ -188,12 +308,31 @@ export async function checkServiceHealth(): Promise<{
 // SUBMISSION FUNCTIONS
 // ============================================================================
 
+interface LegacySubmissionPayload {
+    userId?: string;
+    type?: TaskType;
+    uri?: string;
+    description?: string;
+    title?: string;
+    campaignId?: string;
+    [key: string]: unknown;
+}
+
+function inferLegacyTaskType(slug: string): TaskType {
+    const normalized = slug.toLowerCase();
+    if (normalized.includes('video')) return 'video';
+    if (normalized.includes('image') || normalized.includes('photo')) return 'image';
+    if (normalized.includes('audio') || normalized.includes('voice')) return 'voice';
+    if (normalized.includes('validation') || normalized.includes('judge')) return 'validation';
+    return 'text';
+}
+
 /**
  * Legacy/Generic submission wrapper for quick tasks
  */
 export async function submitPayload(
     slug: string,
-    payload: any,
+    payload: LegacySubmissionPayload,
     reward: number,
     xp: number
 ): Promise<boolean> {
@@ -206,15 +345,16 @@ export async function submitPayload(
         const userId = typeof payload.userId === 'string' ? payload.userId : null;
         if (!userId) throw new Error("User not authenticated");
 
-        let fileUrl = payload.uri; // Default to local URI if upload fails
+        const taskType = payload.type || inferLegacyTaskType(slug);
+        let fileUrl = payload.uri || ''; // Text tasks do not have a media URI.
 
         // 1. Upload if URI is present
         if (payload.uri && payload.type) {
             const upload = await uploadFile(
                 payload.uri,
-                payload.type as TaskType,
+                taskType,
                 userId,
-                payload.type === 'video' ? 'mp4' : payload.type === 'image' ? 'jpg' : 'm4a'
+                taskType === 'video' ? 'mp4' : taskType === 'image' ? 'jpg' : 'm4a'
             );
             if (upload.success && upload.url) {
                 fileUrl = upload.url;
@@ -228,13 +368,13 @@ export async function submitPayload(
         await submitTask(
             userId,
             genericPromptId,
-            payload.type as TaskType,
+            taskType,
             fileUrl,
             {
                 description: payload.description || payload.title || slug,
                 durationSeconds: 0, // Calculate if possible
                 metadata: { xp, slug },
-                campaignId: payload.campaignId // Pass campaignId if present
+                campaignId: payload.campaignId,
             }
         );
 
@@ -306,8 +446,22 @@ export async function submitTask(
             return { success: false, error: error.message };
         }
 
+        const submission = normalizeTaskSubmission(data, {
+            userId,
+            promptId,
+            taskType,
+            fileUrl,
+            baseReward,
+            bonusReward,
+            totalReward,
+            sessionId: options.sessionId,
+        });
+        if (!submission?.id) {
+            return { success: false, error: 'Submission response was incomplete' };
+        }
+
         // Log activity
-        await logTaskActivity(userId, taskType, totalReward, data.id);
+        await logTaskActivity(userId, taskType, totalReward, submission.id);
 
         // Save enriched metadata — non-blocking, never fails the submission.
         // prompt is already fetched above for reward calc — reuse it here (no extra DB call).
@@ -316,7 +470,7 @@ export async function submitTask(
         const fileSizeBytes = options.fileSize ?? (options.metadata?.fileSize as number | undefined);
         const durationSecs = options.durationSeconds ?? (options.metadata?.durationSeconds as number | undefined);
 
-        saveSubmissionMetadata(data.id, taskType, userId, {
+        saveSubmissionMetadata(submission.id, taskType, userId, {
             platform,
             file_size_bytes: fileSizeBytes,
             duration_seconds: durationSecs,
@@ -329,7 +483,7 @@ export async function submitTask(
             prompt_language_code: prompt?.language_code ?? undefined,
         }).catch(() => {/* already logged inside saveSubmissionMetadata */ });
 
-        return { success: true, submission: data };
+        return { success: true, submission };
     } catch (err: any) {
         console.warn('[Submit] Network error:', err.message);
         return { success: false, error: err.message || 'Submission failed' };
@@ -429,7 +583,7 @@ async function logTaskActivity(
     submissionId: string
 ): Promise<void> {
     try {
-        const activityType = taskType === 'voice' ? 'voice_recording'
+        const activityType = taskType === 'voice' || taskType === 'audio' ? 'voice_recording'
             : taskType === 'image' ? 'image_capture'
                 : taskType === 'video' ? 'video_recording'
                     : taskType === 'text' ? 'text_entry'
@@ -489,7 +643,14 @@ export async function getUserSubmissions(
             return [];
         }
 
-        return data || [];
+        const rows = Array.isArray(data) ? data : [];
+        return rows
+            .map(row => normalizeTaskSubmission(row, {
+                userId,
+                promptId: '',
+                taskType: 'text',
+            }))
+            .filter((submission): submission is TaskSubmission => submission !== null);
     } catch (err: any) {
         console.warn('[Submissions] Network error:', err.message);
         return [];

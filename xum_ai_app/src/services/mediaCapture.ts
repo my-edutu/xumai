@@ -1,15 +1,25 @@
 /**
  * XUM AI - Media Capture Service
- * 
+ *
  * Handles audio recording, image capture, and video recording using Expo APIs.
  * Provides a unified interface for all media capture operations.
  */
 
-import { Audio } from 'expo-av';
+import { useAudioRecorder, AudioModule } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-function getFileSystem() {
-    return require('expo-file-system/legacy');
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { Platform } from 'react-native';
+
+async function captureFileSize(uri: string, reportedSize?: number): Promise<number> {
+    if (reportedSize !== undefined) return reportedSize;
+    if (Platform.OS === 'web') {
+        const response = await fetch(uri);
+        return (await response.blob()).size;
+    }
+    const { getInfoAsync } = await import('expo-file-system/legacy');
+    const info = await getInfoAsync(uri);
+    return info.exists ? info.size : 0;
 }
 
 // ============================================================================
@@ -30,7 +40,7 @@ export interface PermissionResult {
 }
 
 // ============================================================================
-// AUDIO RECORDING (using expo-av)
+// AUDIO RECORDING (using expo-audio)
 // ============================================================================
 
 let audioRecordingStartTime: number | null = null;
@@ -40,7 +50,7 @@ let audioRecordingStartTime: number | null = null;
  */
 export async function requestAudioPermission(): Promise<PermissionResult> {
     try {
-        const status = await Audio.requestPermissionsAsync();
+        const status = await AudioModule.requestRecordingPermissionsAsync();
         return { granted: status.granted, canAskAgain: status.canAskAgain };
     } catch (err) {
         console.error('[Audio] Permission error:', err);
@@ -49,12 +59,12 @@ export async function requestAudioPermission(): Promise<PermissionResult> {
 }
 
 // Create a module-level recorder reference placeholder
-let activeRecorderRef: Audio.Recording | null = null;
+let activeRecorderRef: any = null;
 
 /**
  * Start audio recording (returns a function to stop)
  */
-export async function startAudioRecording(recorderRef?: Audio.Recording): Promise<boolean> {
+export async function startAudioRecording(recorderRef?: any): Promise<boolean> {
     try {
         // Request permission first
         const permission = await requestAudioPermission();
@@ -65,7 +75,7 @@ export async function startAudioRecording(recorderRef?: Audio.Recording): Promis
 
         if (recorderRef) {
             activeRecorderRef = recorderRef;
-            await recorderRef.startAsync();
+            recorderRef.record();
             audioRecordingStartTime = Date.now();
             console.log('[Audio] Recording started');
             return true;
@@ -82,17 +92,17 @@ export async function startAudioRecording(recorderRef?: Audio.Recording): Promis
 /**
  * Stop audio recording and return the file URI
  */
-export async function stopAudioRecording(recorderRef?: Audio.Recording): Promise<CaptureResult> {
+export async function stopAudioRecording(recorderRef?: any): Promise<CaptureResult> {
     try {
-        const recorder: Audio.Recording | null = recorderRef || activeRecorderRef;
+        const recorder = recorderRef || activeRecorderRef;
         if (!recorder) {
             return { success: false, error: 'No active recording' };
         }
 
         // Stop recording
-        const finalStatus = await recorder.stopAndUnloadAsync();
-        const uri = recorder.getURI();
-        const duration = finalStatus.durationMillis ? Math.round(finalStatus.durationMillis / 1000) : 0;
+        await recorder.stop();
+        const uri = recorder.uri;
+        const duration = audioRecordingStartTime ? Math.round((Date.now() - audioRecordingStartTime) / 1000) : 0;
 
         audioRecordingStartTime = null;
         activeRecorderRef = null;
@@ -102,9 +112,7 @@ export async function stopAudioRecording(recorderRef?: Audio.Recording): Promise
         }
 
         // Get file size
-        const FileSystem = getFileSystem();
-        const fileInfo = await FileSystem.getInfoAsync(uri);
-        const size = fileInfo.exists ? (fileInfo as any).size : 0;
+        const size = await captureFileSize(uri);
 
         console.log('[Audio] Recording stopped:', uri);
         return {
@@ -122,11 +130,11 @@ export async function stopAudioRecording(recorderRef?: Audio.Recording): Promise
 /**
  * Cancel active recording
  */
-export async function cancelAudioRecording(recorderRef?: Audio.Recording): Promise<void> {
+export async function cancelAudioRecording(recorderRef?: any): Promise<void> {
     try {
-        const recorder: Audio.Recording | null = recorderRef || activeRecorderRef;
+        const recorder = recorderRef || activeRecorderRef;
         if (recorder) {
-            await recorder.stopAndUnloadAsync();
+            await recorder.stop();
         }
         audioRecordingStartTime = null;
         activeRecorderRef = null;
@@ -150,9 +158,7 @@ export async function pickAudio(): Promise<CaptureResult> {
         }
 
         const asset = result.assets[0];
-        const FileSystem = getFileSystem();
-        const fileInfo = await FileSystem.getInfoAsync(asset.uri);
-        const size = fileInfo.exists ? (fileInfo as any).size : 0;
+        const size = await captureFileSize(asset.uri, asset.size ?? asset.file?.size);
 
         return {
             success: true,
@@ -197,7 +203,7 @@ export async function captureImage(): Promise<CaptureResult> {
 
         // Launch camera
         const result = await ImagePicker.launchCameraAsync({
-            mediaTypes: ['images'],
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
             quality: 0.8,
             allowsEditing: false,
             exif: false,
@@ -210,9 +216,7 @@ export async function captureImage(): Promise<CaptureResult> {
         const asset = result.assets[0];
 
         // Get file size
-        const FileSystem = getFileSystem();
-        const fileInfo = await FileSystem.getInfoAsync(asset.uri);
-        const size = fileInfo.exists ? (fileInfo as any).size : 0;
+        const size = await captureFileSize(asset.uri, asset.fileSize ?? asset.file?.size);
 
         return {
             success: true,
@@ -231,7 +235,7 @@ export async function captureImage(): Promise<CaptureResult> {
 export async function pickImage(): Promise<CaptureResult> {
     try {
         const result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
             quality: 0.8,
             allowsEditing: false,
         });
@@ -243,9 +247,7 @@ export async function pickImage(): Promise<CaptureResult> {
         const asset = result.assets[0];
 
         // Get file size
-        const FileSystem = getFileSystem();
-        const fileInfo = await FileSystem.getInfoAsync(asset.uri);
-        const size = fileInfo.exists ? (fileInfo as any).size : 0;
+        const size = await captureFileSize(asset.uri, asset.fileSize ?? asset.file?.size);
 
         return {
             success: true,
@@ -277,7 +279,7 @@ export async function captureVideo(maxDuration: number = 15): Promise<CaptureRes
 
         // Launch video capture
         const result = await ImagePicker.launchCameraAsync({
-            mediaTypes: ['videos'],
+            mediaTypes: ImagePicker.MediaTypeOptions.Videos,
             videoMaxDuration: maxDuration,
             quality: ImagePicker.UIImagePickerControllerQualityType.Medium,
             allowsEditing: false,
@@ -290,9 +292,7 @@ export async function captureVideo(maxDuration: number = 15): Promise<CaptureRes
         const asset = result.assets[0];
 
         // Get file size
-        const FileSystem = getFileSystem();
-        const fileInfo = await FileSystem.getInfoAsync(asset.uri);
-        const size = fileInfo.exists ? (fileInfo as any).size : 0;
+        const size = await captureFileSize(asset.uri, asset.fileSize ?? asset.file?.size);
 
         return {
             success: true,
@@ -312,7 +312,7 @@ export async function captureVideo(maxDuration: number = 15): Promise<CaptureRes
 export async function pickVideo(): Promise<CaptureResult> {
     try {
         const result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['videos'],
+            mediaTypes: ImagePicker.MediaTypeOptions.Videos,
             quality: ImagePicker.UIImagePickerControllerQualityType.Medium,
             allowsEditing: false,
         });
@@ -324,9 +324,7 @@ export async function pickVideo(): Promise<CaptureResult> {
         const asset = result.assets[0];
 
         // Get file size
-        const FileSystem = getFileSystem();
-        const fileInfo = await FileSystem.getInfoAsync(asset.uri);
-        const size = fileInfo.exists ? (fileInfo as any).size : 0;
+        const size = await captureFileSize(asset.uri, asset.fileSize ?? asset.file?.size);
 
         return {
             success: true,

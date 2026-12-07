@@ -8,36 +8,51 @@ serve(async (req) => {
     }
 
     try {
-        const supabaseClient = createClient(
-            Deno.env.get('SUPABASE_URL') ?? '',
-            Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-        )
-
+        if (req.method !== 'POST') return new Response(null, { status: 405, headers: corsHeaders })
+        const token = req.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1]
+        if (!token) return new Response(null, { status: 401, headers: corsHeaders })
+        const url = Deno.env.get('SUPABASE_URL')!
+        const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+        const supabaseClient = createClient(url, serviceKey)
+        const internal = token === serviceKey
+        const caller = internal ? supabaseClient : createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
+            global: { headers: { Authorization: `Bearer ${token}` } },
+        })
+        let ownerId: string | undefined
+        if (!internal) {
+            const { data, error } = await caller.auth.getUser(token)
+            if (error || !data.user) return new Response(null, { status: 401, headers: corsHeaders })
+            ownerId = data.user.id
+        }
         const { export_id } = await req.json()
-
-        if (!export_id) {
-            throw new Error('Missing export_id')
+        if (typeof export_id !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(export_id)) {
+            return new Response(null, { status: 400, headers: corsHeaders })
         }
 
         // 1. Get export details
-        const { data: exportData, error: exportError } = await supabaseClient
+        const { data: exportData, error: exportError } = await caller
             .from('dataset_exports')
             .select('*')
             .eq('id', export_id)
             .single()
 
-        if (exportError || !exportData) {
-            throw new Error('Export record not found')
+        if (exportError || !exportData || (!internal && exportData.company_id !== ownerId)) {
+            return new Response(null, { status: 404, headers: corsHeaders })
         }
 
+        // Validate the dataset project's owner even for jobs submitted to the internal queue.
+        const { data: project } = await caller.from('projects').select('id')
+            .eq('id', exportData.project_id).eq('company_id', exportData.company_id).maybeSingle()
+        if (!project) return new Response(null, { status: 404, headers: corsHeaders })
+
         // 2. Update status to processing
-        await supabaseClient
-            .from('dataset_exports')
-            .update({ status: 'processing', updated_at: new Date().toISOString() })
-            .eq('id', export_id)
+        const { error: processingError } = await supabaseClient.from('dataset_exports')
+            .update({ status: 'processing' }).eq('id', export_id)
+            .eq('project_id', project.id).eq('company_id', exportData.company_id).select('id').single()
+        if (processingError) throw processingError
 
         // 3. Fetch submissions via RPC
-        const { data: submissions, error: submissionsError } = await supabaseClient.rpc(
+        const { data: submissions, error: submissionsError } = await caller.rpc(
             'get_export_data',
             { p_project_id: exportData.project_id }
         )
@@ -99,12 +114,12 @@ serve(async (req) => {
                 status: 'ready',
                 file_path: filePath,
                 record_count: submissions.length,
-                file_size_bytes: content.length,
+                file_size_bytes: new TextEncoder().encode(content).byteLength,
                 signed_url: signedUrlData.signedUrl,
                 signed_url_expires_at: new Date(Date.now() + 1000 * 60 * 60 * 24 * 7).toISOString(),
                 completed_at: new Date().toISOString()
             })
-            .eq('id', export_id)
+            .eq('id', export_id).eq('project_id', project.id).eq('company_id', exportData.company_id).select('id').single()
 
         if (finalUpdateError) {
             throw finalUpdateError
@@ -124,7 +139,7 @@ serve(async (req) => {
     } catch (error) {
         console.error(error)
         return new Response(
-            JSON.stringify({ error: error.message }),
+            JSON.stringify({ error: 'Dataset packaging failed' }),
             { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }
         )
     }

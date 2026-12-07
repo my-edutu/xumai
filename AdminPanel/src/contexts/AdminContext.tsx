@@ -35,7 +35,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             return;
         }
 
-        const { data, error } = await supabase
+        const { data } = await supabase
             .from('users')
             .select('role')
             .eq('id', user.id)

@@ -34,7 +34,7 @@ export const createGlobalStyles = (theme: ThemeColors) => StyleSheet.create({
     headerTitle: {
         fontSize: TYPOGRAPHY.size.lg, // 16px
         fontWeight: '700',
-        fontFamily: TYPOGRAPHY.fonts.display,
+        fontFamily: TYPOGRAPHY.fonts.bold,
         color: theme.text,
         letterSpacing: 2,
         textTransform: 'uppercase',
@@ -153,7 +153,7 @@ export const createGlobalStyles = (theme: ThemeColors) => StyleSheet.create({
 
 export const createCaptureStyles = (theme: ThemeColors) => StyleSheet.create({
     heroTitle: {
-        fontSize: TYPOGRAPHY.size.display, // 32px
+        fontSize: TYPOGRAPHY.size.xxl, // 32px
         fontWeight: '700',
         color: theme.text,
         lineHeight: 40,

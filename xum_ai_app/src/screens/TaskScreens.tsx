@@ -1,21 +1,22 @@
+import { MediaCapture } from '../services/mediaCapture';
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, TextInput, Alert, Platform, Image, ActivityIndicator, StyleSheet } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { CameraView, useCameraPermissions, CameraType } from 'expo-camera';
 import { Audio } from 'expo-av';
+import * as MediaLibrary from 'expo-media-library';
 import * as FileSystem from 'expo-file-system';
 import { ScreenName, Task, LinguasenseTask } from '../types';
 import { Header } from '../components/Shared';
 import { supabase } from '../supabaseClient';
 import * as TaskService from '../services/taskService';
-import { MediaCapture } from '../services/mediaCapture';
 import { getActiveTasks } from '../services/marketplaceService';
 import { useTheme } from '../context/ThemeContext';
 import { TYPOGRAPHY, SPACING, LAYOUT, TEXT_STYLES } from '../constants/designTokens';
 
 interface ScreenProps {
-  onNavigate: (screen: ScreenName, params?: any) => void;
+  onNavigate: (screen: ScreenName, params?: Record<string, unknown>) => void;
   onCompleteTask?: (reward: number, xp: number) => void;
   session?: { user: { id: string; email?: string; full_name?: string } | null };
 }
@@ -824,7 +825,9 @@ export const CaptureAudioScreen: React.FC<any> = ({ onNavigate, onCompleteTask, 
     setStatus('transmitting');
     try {
       await TaskService.submitPayload('audio-capture', {
-        type: 'audio',
+        // TaskService uses the storage/service task type `voice` (the
+        // legacy UI calls this modality audio).
+        type: 'voice',
         description,
         uri: recordingUri,
         s3_path: 'raw/audio'
@@ -1034,7 +1037,11 @@ export const HybridCaptureScreen: React.FC<ScreenProps> = ({ onNavigate, onCompl
   const handleNext = async () => {
     if (step === 'video') setStep('labeling');
     else {
-      await TaskService.submitPayload('hybrid-task-id', { tags, description: 'Hybrid data' }, 2.50, 60);
+      await TaskService.submitPayload('hybrid-task-id', {
+        type: 'video',
+        tags,
+        description: `Hybrid data${tags.length ? `: ${tags.join(', ')}` : ''}`,
+      }, 2.50, 60);
       onCompleteTask?.(2.50, 60);
       onNavigate(ScreenName.TASK_SUCCESS);
     }
@@ -1097,7 +1104,12 @@ export const TextInputTaskScreen: React.FC<ScreenProps> = ({ onNavigate, onCompl
   const handleSubmit = async () => {
     setStatus('submitting');
     try {
-      await TaskService.submitPayload('text-freeform', { response: value, type: 'text' }, 0.50, 25);
+      await TaskService.submitPayload('text-freeform', {
+        type: 'text',
+        uri: '',
+        response: value,
+        description: value,
+      }, 0.50, 25);
       setStatus('success');
       onCompleteTask?.(0.50, 25);
       setTimeout(() => onNavigate(ScreenName.TASK_SUCCESS), 1500);

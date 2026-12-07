@@ -135,9 +135,9 @@ export const ValidationTaskScreen: React.FC<ValidationTaskScreenProps> = ({ onNa
                         </Text>
                         <TouchableOpacity
                             onPress={() => onNavigate(ScreenName.HOME)}
-                            style={[styles.buttonPrimary, { marginTop: 24, width: '100%' }]}
+                            style={[captureStyles.submitButton, { marginTop: 24, width: '100%' as const }]}
                         >
-                            <Text style={styles.buttonText}>Finish Session</Text>
+                            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>Finish Session</Text>
                         </TouchableOpacity>
                     </View>
                 ) : (

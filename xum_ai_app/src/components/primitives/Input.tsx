@@ -61,7 +61,7 @@ export const Input: React.FC<InputProps> = ({
                         TEXT_STYLES.body,
                         {
                             color: theme.text,
-                            fontFamily: TYPOGRAPHY.fonts.body,
+                            fontFamily: TYPOGRAPHY.fonts.regular,
                         },
                         style,
                     ]}

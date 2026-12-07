@@ -27,6 +27,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import { supabase } from './supabaseClient';
 import { ScreenName } from './types';
+import { parseAssignmentHandoff } from './services/assignmentHandoff';
 
 // Import Auth Screens (Pure React Native - APK compatible)
 import {
@@ -84,6 +85,13 @@ import { InterestedTasksScreen } from './screens/InterestedTasksScreen'; // New
 import { PromptGeniusScreen } from './screens/PromptGeniusScreen'; // New
 import { GapDashboardScreen } from './screens/GapDashboardScreen'; // New
 import { DatasetSalesScreen } from './screens/DatasetSalesScreen';
+import {
+  ContributorHomeScreen,
+  AdvancedMarketplaceScreen,
+  AdvancedTaskScreen,
+  AdvancedReviewsScreen,
+  AdvancedTrainingScreen,
+} from './screens/AdvancedContributorScreens';
 import { TaskService } from './services/taskService';
 import { Transaction } from './services/types';
 import { getUserBalance, getTransactionHistory } from './services/walletService';
@@ -468,6 +476,18 @@ const AppContent = ({
     }
   }, [isSignedIn, isLoaded, currentScreen]);
 
+  // Wait for sign-in and account selection before opening an assignment from another device.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !isSignedIn || currentScreen !== ScreenName.HOME) return;
+    const handoff = parseAssignmentHandoff(window.location.search);
+    if (!handoff) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('assignment');
+    url.searchParams.delete('module');
+    window.history.replaceState(window.history.state,'',url.href);
+    navigate(ScreenName.ADVANCED_TASK,{resumeAssignmentId:handoff.assignmentId,module:handoff.module});
+  }, [isSignedIn,currentScreen]);
+
   // Load Balance & Transactions using Clerk user ID
   useEffect(() => {
     if (!clerkUser?.id) return;
@@ -766,6 +786,16 @@ const AppContent = ({
         return <GapDashboardScreen onNavigate={navigate} />;
       case ScreenName.DATA_SALES:
         return <DatasetSalesScreen onNavigate={navigate} onBack={goBack} session={{ user }} />;
+      case ScreenName.ADVANCED_CONTRIBUTOR_HOME:
+        return <ContributorHomeScreen onNavigate={navigate} onBack={goBack} session={{ user }} />;
+      case ScreenName.ADVANCED_MARKETPLACE:
+        return <AdvancedMarketplaceScreen onNavigate={navigate} onBack={goBack} session={{ user }} navigationParams={navigationParams} />;
+      case ScreenName.ADVANCED_TASK:
+        return <AdvancedTaskScreen onNavigate={navigate} onBack={goBack} session={{ user }} navigationParams={navigationParams} />;
+      case ScreenName.ADVANCED_REVIEWS:
+        return <AdvancedReviewsScreen onNavigate={navigate} onBack={goBack} session={{ user }} />;
+      case ScreenName.ADVANCED_TRAINING:
+        return <AdvancedTrainingScreen onNavigate={navigate} onBack={goBack} session={{ user }} navigationParams={navigationParams} />;
       default:
         return <HomeScreen onNavigate={navigate} balance={balance} onOpenNeuralInput={() => setIsNeuralInputVisible(true)} onOpenContributorHub={() => setIsContributorHubVisible(true)} session={{ user }} />;
     }

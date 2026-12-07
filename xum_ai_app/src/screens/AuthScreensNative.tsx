@@ -26,7 +26,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
-import { useSignIn, useSignUp, useUser, useAuth, useOAuth } from '@clerk/clerk-expo';
+import { useSignIn, useSignUp, useUser, useAuth, useOAuth, type StartOAuthFlowReturnType } from '@clerk/clerk-expo';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme } from '../context/ThemeContext';
 import { ScreenName } from '../types';
@@ -53,6 +53,7 @@ const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
  */
 const useWarmUpBrowser = () => {
     useEffect(() => {
+        if (Platform.OS !== 'android') return;
         void WebBrowser.warmUpAsync();
         return () => {
             void WebBrowser.coolDownAsync();
@@ -872,11 +873,19 @@ export const AuthScreen = ({ onNavigate }: ScreenProps) => {
      * Handles all Clerk scenarios: direct session, transfer flows, and edge cases.
      */
     const completeOAuthFlow = async (
-        result: { createdSessionId?: any; setActive?: any; signIn?: any; signUp?: any },
+        result: StartOAuthFlowReturnType,
         provider: string,
     ) => {
         const { createdSessionId, setActive, signIn: oauthSignIn, signUp: oauthSignUp } = result;
         const activate = setActive || setSignInActive;
+
+        // Clerk's OAuth result may omit setActive. The hook-level setter is
+        // normally available once the auth hooks are loaded, but guard the
+        // edge case instead of invoking an undefined callback at runtime.
+        if (!activate) {
+            setError(`${provider} sign-in is not ready. Please try again.`);
+            return;
+        }
 
         console.log(`[Auth] ${provider} OAuth result:`, {
             createdSessionId,
@@ -1523,6 +1532,10 @@ export const AuthScreen = ({ onNavigate }: ScreenProps) => {
                                 )}
 
                                 {error && <Text style={authStyles.errorTextSmall}>{error}</Text>}
+
+                                {Platform.OS === 'web' && mode === 'SignUp' && (
+                                    <View nativeID="clerk-captcha" />
+                                )}
 
                                 <TouchableOpacity
                                     style={[authStyles.primaryButton, { backgroundColor: theme.primary, marginTop: authLayout.isCompact ? 20 : 24, height: authLayout.buttonHeight, opacity: loading ? 0.65 : 1 }]}
